@@ -41,7 +41,7 @@ class RemoteApi(private val pairing: Pairing) {
                 try {
                     builder.header("X-Cinema-Token", pairing.token)
                 } catch (_: IllegalArgumentException) {
-                    throw IllegalArgumentException("Token enthält unzulässige HTTP-Header-Zeichen")
+                    builder.header("X-Cinema-Token-Base64", android.util.Base64.encodeToString(pairing.token.toByteArray(Charsets.UTF_8), android.util.Base64.NO_WRAP))
                 }
             }
             val request = try {
