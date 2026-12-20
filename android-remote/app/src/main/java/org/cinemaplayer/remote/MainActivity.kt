@@ -28,15 +28,16 @@ class MainActivity : ComponentActivity() {
                 var pairing by remember { mutableStateOf(store.load()) }
                 var status by remember { mutableStateOf<JSONObject?>(null) }
                 var error by remember { mutableStateOf("") }
+                var scanGeneration by remember { mutableIntStateOf(0) }
                 var playlist by remember { mutableStateOf(false) }
                 var busy by remember { mutableStateOf(false) }
                 var confirmation by remember { mutableStateOf<(() -> Unit)?>(null) }
-                val api = remember(pairing) { pairing?.let(::RemoteApi) }
+                val api = remember(pairing, scanGeneration) { pairing?.let(::RemoteApi) }
                 val scope = rememberCoroutineScope()
                 val scanner = rememberLauncherForActivityResult(ScanContract()) { result ->
                     result.contents?.let {
-                        try { pairing = Pairing.parse(it); status = null; error = "" }
-                        catch (_: Exception) { error = "Ungültiger QR-Code" }
+                        try { pairing = Pairing.parse(it); status = null; error = "QR-Code erkannt – Verbindung wird aufgebaut …"; scanGeneration++ }
+                        catch (_: Exception) { error = "Ungültiger QR-Code: Cinema-Player-Adresse erwartet" }
                     }
                 }
                 LaunchedEffect(api) {
@@ -45,10 +46,18 @@ class MainActivity : ComponentActivity() {
                             if (!busy) {
                                 try {
                                     status = api.request()
-                                    pairing?.let { store.save(it) }
                                     error = ""
+                                    try { pairing?.let { store.save(it) } } catch (_: Exception) { error = "Verbunden – Koppelung konnte nicht gespeichert werden" }
                                 } catch (e: kotlinx.coroutines.CancellationException) { throw e }
-                                catch (e: Exception) { status = null; error = if (e is SecurityException) "Koppelung ungültig" else "Offline" }
+                                catch (e: Exception) { status = null; error = when (e) {
+                                    is SecurityException -> "Koppelung ungültig (HTTP 401) – neuen QR-Code scannen"
+                                    is java.net.SocketTimeoutException, is java.io.InterruptedIOException -> "Zeitüberschreitung – Cinema-Player antwortet nicht"
+                                    is java.net.ConnectException -> "Verbindung verweigert oder Server nicht erreichbar"
+                                    is java.net.UnknownHostException -> "Serveradresse nicht auflösbar"
+                                    is org.json.JSONException -> "Server liefert keine gültige JSON-Antwort"
+                                    is IllegalStateException -> "Cinema-Player meldet einen API-Fehler"
+                                    else -> "Verbindungsfehler: ${e.javaClass.simpleName}"
+                                } }
                             }
                             delay(500)
                         }
@@ -77,7 +86,8 @@ class MainActivity : ComponentActivity() {
                             TextButton(onClick = { playlist = !playlist }) { Text(if (playlist) "Zurück" else "Playlist") }
                         }
                         if (data == null) {
-                            Text(error.ifBlank { "Nicht verbunden" })
+                            Text(error.ifBlank { if (pairing == null) "Nicht verbunden" else "Verbindung wird aufgebaut …" })
+                            pairing?.let { Text("Server: ${it.origin}") }
                             Button(onClick = { scanner.launch(ScanOptions().setDesiredBarcodeFormats(ScanOptions.QR_CODE).setPrompt("Cinema Player QR-Code scannen").setBeepEnabled(false)) }) { Text("QR-Code scannen") }
                         } else if (playlist) {
                             val rows = data.optJSONArray("playlist")
