@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import json
+import base64
+import binascii
 import os
 import socket
 import threading
@@ -276,6 +278,12 @@ class RemoteAPIHandler(BaseHTTPRequestHandler):
         auth = self.headers.get("Authorization") or ""
         if auth.lower().startswith("bearer "):
             header = auth[7:].strip()
+        encoded = self.headers.get("X-Cinema-Token-Base64")
+        if encoded:
+            try:
+                header = base64.b64decode(encoded, validate=True).decode("utf-8")
+            except (ValueError, binascii.Error):
+                header = ""
         if header == token:
             return True
         self._send_json({"ok": False, "error": "unauthorized"}, 401)
