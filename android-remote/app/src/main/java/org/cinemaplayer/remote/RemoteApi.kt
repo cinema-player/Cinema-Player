@@ -16,7 +16,7 @@ data class Pairing(val origin: String, val token: String) {
             require(uri.scheme == "http" || uri.scheme == "https")
             require(!uri.host.isNullOrBlank() && uri.userInfo == null)
             val token = uri.getQueryParameter("token").orEmpty()
-            require(token.isNotBlank())
+            // The existing server also supports QR URLs without a token.
             return Pairing("${uri.scheme}://${uri.encodedAuthority}", token)
         }
     }
@@ -26,7 +26,8 @@ class RemoteApi(private val pairing: Pairing) {
     private val client = OkHttpClient.Builder()
         .followRedirects(false).followSslRedirects(false)
         .retryOnConnectionFailure(false)
-        .callTimeout(3, TimeUnit.SECONDS).build()
+        .connectTimeout(5, TimeUnit.SECONDS)
+        .callTimeout(12, TimeUnit.SECONDS).build()
 
     suspend fun request(path: String = "/api/status", method: String = "GET", data: JSONObject? = null): JSONObject =
         withContext(Dispatchers.IO) {
