@@ -1,0 +1,58 @@
+name: Android Remote APK
+
+on:
+  push:
+    branches: [main, feature/android-remote]
+    paths:
+      - 'android-remote/**'
+      - '.github/workflows/android-remote.yml'
+  pull_request:
+    paths:
+      - 'android-remote/**'
+      - '.github/workflows/android-remote.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: android-remote-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: android-remote
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+      - name: Install Android SDK
+        run: sdkmanager "platforms;android-35" "build-tools;35.0.0"
+      - name: Build debug APK and run checks
+        run: gradle --no-daemon :app:assembleDebug :app:testDebugUnitTest :app:lintDebug
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: Cinema-Player-Remote-debug
+          path: android-remote/app/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
+          retention-days: 30
+      - name: Upload lint and test reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: Android-Remote-reports
+          path: |
+            android-remote/app/build/reports/
+            android-remote/app/build/test-results/
+          if-no-files-found: ignore
+          retention-days: 14
