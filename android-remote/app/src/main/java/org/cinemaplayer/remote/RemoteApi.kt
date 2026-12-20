@@ -1,6 +1,6 @@
 package org.cinemaplayer.remote
 
-import android.net.Uri
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.*
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.RequestBody.Companion.toRequestBody
@@ -12,12 +12,13 @@ import kotlinx.coroutines.withContext
 data class Pairing(val origin: String, val token: String) {
     companion object {
         fun parse(raw: String): Pairing {
-            val uri = Uri.parse(raw.trim())
-            require(uri.scheme == "http" || uri.scheme == "https")
-            require(!uri.host.isNullOrBlank() && uri.userInfo == null)
-            val token = uri.getQueryParameter("token").orEmpty()
-            // The existing server also supports QR URLs without a token.
-            return Pairing("${uri.scheme}://${uri.encodedAuthority}", token)
+            val url = raw.trim().toHttpUrlOrNull()
+                ?: throw IllegalArgumentException("Ungültige HTTP-Adresse")
+            require(url.username.isEmpty() && url.password.isEmpty())
+            val token = url.queryParameter("token").orEmpty()
+            val origin = url.newBuilder().encodedPath("/").query(null).fragment(null).build()
+                .toString().removeSuffix("/")
+            return Pairing(origin, token)
         }
     }
 }
@@ -33,8 +34,21 @@ class RemoteApi(private val pairing: Pairing) {
         withContext(Dispatchers.IO) {
             val body = if (method == "GET") null else (data?.toString() ?: "{}")
                 .toRequestBody("application/json".toMediaType())
-            val request = Request.Builder().url(pairing.origin + path)
-                .header("X-Cinema-Token", pairing.token).method(method, body).build()
+            val url = (pairing.origin + path).toHttpUrlOrNull()
+                ?: throw IllegalArgumentException("API-Adresse ungültig")
+            val builder = Request.Builder().url(url)
+            if (pairing.token.isNotEmpty()) {
+                try {
+                    builder.header("X-Cinema-Token", pairing.token)
+                } catch (_: IllegalArgumentException) {
+                    throw IllegalArgumentException("Token enthält unzulässige HTTP-Header-Zeichen")
+                }
+            }
+            val request = try {
+                builder.method(method, body).build()
+            } catch (_: IllegalArgumentException) {
+                throw IllegalArgumentException("HTTP-Anfrage konnte nicht erstellt werden")
+            }
             client.newCall(request).execute().use { response ->
                 if (response.code == 401) throw SecurityException("Koppelung ungültig")
                 val result = JSONObject(response.body?.string() ?: "{}")
