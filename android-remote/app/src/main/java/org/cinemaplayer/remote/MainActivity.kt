@@ -1,6 +1,8 @@
 package org.cinemaplayer.remote
 
 import android.os.Bundle
+import android.widget.Toast
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -27,18 +29,32 @@ class MainActivity : ComponentActivity() {
             MaterialTheme(colorScheme = darkColorScheme()) {
                 var pairing by remember { mutableStateOf(store.load()) }
                 var status by remember { mutableStateOf<JSONObject?>(null) }
-                var error by remember { mutableStateOf("") }
+                var error by rememberSaveable { mutableStateOf("") }
+                var manual by remember { mutableStateOf(false) }
+                var address by remember { mutableStateOf("") }
                 var scanGeneration by remember { mutableIntStateOf(0) }
                 var playlist by remember { mutableStateOf(false) }
                 var busy by remember { mutableStateOf(false) }
                 var confirmation by remember { mutableStateOf<(() -> Unit)?>(null) }
                 val api = remember(pairing, scanGeneration) { pairing?.let(::RemoteApi) }
                 val scope = rememberCoroutineScope()
-                val scanner = rememberLauncherForActivityResult(ScanContract()) { result ->
-                    result.contents?.let {
-                        try { pairing = Pairing.parse(it); status = null; error = "QR-Code erkannt – Verbindung wird aufgebaut …"; scanGeneration++ }
-                        catch (_: Exception) { error = "Ungültiger QR-Code: Cinema-Player-Adresse erwartet" }
+                fun acceptAddress(raw: String) {
+                    try {
+                        pairing = Pairing.parse(raw)
+                        status = null
+                        error = "QR-Code / Adresse erkannt – Verbindung wird aufgebaut …"
+                        scanGeneration++
+                        Toast.makeText(this@MainActivity, "Adresse erkannt", Toast.LENGTH_SHORT).show()
+                    } catch (_: Exception) {
+                        error = "Ungültige Cinema-Player-Adresse"
                     }
+                }
+                val scanner = rememberLauncherForActivityResult(ScanContract()) { result ->
+                    val raw = result.contents
+                    if (raw.isNullOrBlank()) {
+                        error = "Scanner beendet – kein QR-Inhalt zurückgegeben"
+                        Toast.makeText(this@MainActivity, error, Toast.LENGTH_LONG).show()
+                    } else acceptAddress(raw)
                 }
                 LaunchedEffect(api) {
                     if (api != null) lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
@@ -86,9 +102,18 @@ class MainActivity : ComponentActivity() {
                             TextButton(onClick = { playlist = !playlist }) { Text(if (playlist) "Zurück" else "Playlist") }
                         }
                         if (data == null) {
+                            Text("Diagnose 0.1.1")
                             Text(error.ifBlank { if (pairing == null) "Nicht verbunden" else "Verbindung wird aufgebaut …" })
                             pairing?.let { Text("Server: ${it.origin}") }
-                            Button(onClick = { scanner.launch(ScanOptions().setDesiredBarcodeFormats(ScanOptions.QR_CODE).setPrompt("Cinema Player QR-Code scannen").setBeepEnabled(false)) }) { Text("QR-Code scannen") }
+                            Button(onClick = {
+                                error = "Scanner gestartet – warte auf Ergebnis"
+                                scanner.launch(ScanOptions().setDesiredBarcodeFormats(ScanOptions.QR_CODE).setOrientationLocked(false).setPrompt("Cinema Player QR-Code scannen").setBeepEnabled(true))
+                            }) { Text("QR-Code scannen") }
+                            TextButton(onClick = { manual = !manual }) { Text("Adresse manuell eingeben") }
+                            if (manual) {
+                                OutlinedTextField(value = address, onValueChange = { address = it }, label = { Text("Vollständiger Link aus Chrome") }, visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(), modifier = Modifier.fillMaxWidth())
+                                Button(onClick = { acceptAddress(address); address = ""; manual = false }) { Text("Verbinden") }
+                            }
                         } else if (playlist) {
                             val rows = data.optJSONArray("playlist")
                             LazyColumn {
