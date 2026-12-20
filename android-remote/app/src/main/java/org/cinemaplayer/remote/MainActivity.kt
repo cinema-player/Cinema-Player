@@ -71,6 +71,10 @@ class MainActivity : ComponentActivity() {
                                     is java.net.ConnectException -> "Verbindung verweigert oder Server nicht erreichbar"
                                     is java.net.UnknownHostException -> "Serveradresse nicht auflösbar"
                                     is org.json.JSONException -> "Server liefert keine gültige JSON-Antwort"
+                                    is IllegalArgumentException -> when (e.message) {
+                                        "API-Adresse ungültig", "Token enthält unzulässige HTTP-Header-Zeichen", "HTTP-Anfrage konnte nicht erstellt werden" -> e.message.orEmpty()
+                                        else -> "Ungültiger Parameter beim HTTP-Verbindungsaufbau"
+                                    }
                                     is IllegalStateException -> "Cinema-Player meldet einen API-Fehler"
                                     else -> "Verbindungsfehler: ${e.javaClass.simpleName}"
                                 } }
@@ -102,7 +106,7 @@ class MainActivity : ComponentActivity() {
                             TextButton(onClick = { playlist = !playlist }) { Text(if (playlist) "Zurück" else "Playlist") }
                         }
                         if (data == null) {
-                            Text("Diagnose 0.1.1")
+                            Text("Diagnose 0.1.2")
                             Text(error.ifBlank { if (pairing == null) "Nicht verbunden" else "Verbindung wird aufgebaut …" })
                             pairing?.let { Text("Server: ${it.origin}") }
                             Button(onClick = {
